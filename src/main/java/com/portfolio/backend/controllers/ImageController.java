@@ -14,14 +14,18 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/admin/images")
-
 public class ImageController {
 
-    private final Path uploadDir = Paths.get("uploads");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".webm", ".mov"
+    );
+
+    private final Path uploadDir = Paths.get("uploads").toAbsolutePath().normalize();
 
     public ImageController() {
         try {
@@ -31,29 +35,49 @@ public class ImageController {
         }
     }
 
+    private String validateAndSaveFile(MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("File is empty.");
+        }
+        String originalFileName = StringUtils.cleanPath(
+                file.getOriginalFilename() != null ? file.getOriginalFilename() : ""
+        );
+        String fileExtension = "";
+        int dotIdx = originalFileName.lastIndexOf(".");
+        if (dotIdx >= 0) {
+            fileExtension = originalFileName.substring(dotIdx).toLowerCase();
+        }
+        if (!ALLOWED_EXTENSIONS.contains(fileExtension)) {
+            throw new IllegalArgumentException("Unsupported file type: " + fileExtension);
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || (!contentType.startsWith("image/") && !contentType.startsWith("video/"))) {
+            throw new IllegalArgumentException("Only image and video files are allowed.");
+        }
+
+        String uniqueFileName = UUID.randomUUID() + fileExtension;
+        Path filePath = uploadDir.resolve(uniqueFileName).normalize();
+        if (!filePath.startsWith(uploadDir)) {
+            throw new IllegalArgumentException("Invalid file path.");
+        }
+
+        try (InputStream inputStream = file.getInputStream()) {
+            Files.copy(inputStream, filePath, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return "/uploads/" + uniqueFileName;
+    }
+
     @PostMapping("/upload")
     public ResponseEntity<Map<String, String>> uploadImage(@RequestParam("file") MultipartFile file) {
         Map<String, String> response = new HashMap<>();
         try {
-            String originalFileName = StringUtils.cleanPath(file.getOriginalFilename());
-            String fileExtension = "";
-            if (originalFileName.contains(".")) {
-                fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
-            }
-            
-            String uniqueFileName = UUID.randomUUID().toString() + fileExtension;
-            Path filePath = uploadDir.resolve(uniqueFileName);
-            
-            try (InputStream inputStream = file.getInputStream()) {
-                Files.copy(inputStream, filePath, StandardCopyOption.REPLACE_EXISTING);
-            }
-            
-            String fileUrl = "/uploads/" + uniqueFileName;
-            response.put("url", fileUrl);
-            
+            response.put("url", validateAndSaveFile(file));
             return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException e) {
+            response.put("error", e.getMessage());
+            return ResponseEntity.badRequest().body(response);
         } catch (Exception e) {
-            response.put("error", "Failed to upload file: " + e.getMessage());
+            response.put("error", "Failed to upload file.");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         }
     }
@@ -66,23 +90,16 @@ public class ImageController {
             if (files != null) {
                 for (MultipartFile file : files) {
                     if (file == null || file.isEmpty()) continue;
-                    String originalFileName = StringUtils.cleanPath(file.getOriginalFilename());
-                    String fileExtension = "";
-                    if (originalFileName.contains(".")) {
-                        fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
-                    }
-                    String uniqueFileName = UUID.randomUUID().toString() + fileExtension;
-                    Path filePath = uploadDir.resolve(uniqueFileName);
-                    try (InputStream inputStream = file.getInputStream()) {
-                        Files.copy(inputStream, filePath, StandardCopyOption.REPLACE_EXISTING);
-                    }
-                    urls.add("/uploads/" + uniqueFileName);
+                    urls.add(validateAndSaveFile(file));
                 }
             }
             response.put("urls", urls);
             return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException e) {
+            response.put("error", e.getMessage());
+            return ResponseEntity.badRequest().body(response);
         } catch (Exception e) {
-            response.put("error", "Failed to upload files: " + e.getMessage());
+            response.put("error", "Failed to upload files.");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         }
     }

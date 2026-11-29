@@ -3,10 +3,13 @@ package com.portfolio.backend.config;
 import com.portfolio.backend.models.User;
 import com.portfolio.backend.repositories.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+
+import java.util.UUID;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -20,17 +23,28 @@ public class DataInitializer implements CommandLineRunner {
     @Autowired(required = false)
     JdbcTemplate jdbcTemplate;
 
+    @Value("${ADMIN_DEFAULT_EMAIL:}")
+    private String defaultAdminEmail;
+
+    @Value("${ADMIN_DEFAULT_PASSWORD:}")
+    private String defaultAdminPassword;
+
     @Override
     public void run(String... args) throws Exception {
         migrateDatabaseSchema();
 
-        if (userRepository.findByUsername("admin").isEmpty()) {
+        if (userRepository.findByUsername("admin").isEmpty() && defaultAdminEmail != null && !defaultAdminEmail.isBlank()) {
+            String rawPassword = (defaultAdminPassword != null && !defaultAdminPassword.isBlank())
+                    ? defaultAdminPassword
+                    : UUID.randomUUID().toString();
             User admin = new User();
             admin.setUsername("admin");
-            admin.setPassword(passwordEncoder.encode("admin123")); // Default password
+            admin.setEmail(defaultAdminEmail.trim());
+            admin.setPassword(passwordEncoder.encode(rawPassword));
             admin.setRole("ROLE_ADMIN");
+            admin.setIsFirstLogin(true);
             userRepository.save(admin);
-            System.out.println("Default admin user created: admin / admin123");
+            System.out.println("Default admin user initialized for: " + defaultAdminEmail);
         }
     }
 
