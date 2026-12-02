@@ -24,15 +24,20 @@ public class BackendApplication {
             String adminPassword = System.getenv("ADMIN_PASSWORD");
             String adminEmail = System.getenv("ADMIN_EMAIL");
 
+            String effectiveUsername = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+            String effectiveEmail = (adminEmail != null && !adminEmail.isBlank()) ? adminEmail.trim() : null;
+
             // Try to find existing admin by username
-            java.util.Optional<User> existingByUsername = userRepository.findByUsername(adminUsername != null ? adminUsername : "admin");
-            java.util.Optional<User> existingByEmail = userRepository.findByEmail(adminEmail);
+            java.util.Optional<User> existingByUsername = userRepository.findByUsername(effectiveUsername);
+            java.util.Optional<User> existingByEmail = (effectiveEmail != null)
+                    ? userRepository.findByEmail(effectiveEmail)
+                    : java.util.Optional.empty();
 
             if (existingByUsername.isPresent()) {
                 // Admin user already exists - update email if needed
                 User admin = existingByUsername.get();
-                if (adminEmail != null && !adminEmail.equals(admin.getEmail())) {
-                    admin.setEmail(adminEmail);
+                if (effectiveEmail != null && !effectiveEmail.equals(admin.getEmail())) {
+                    admin.setEmail(effectiveEmail);
                     userRepository.save(admin);
                     System.out.println("Updated admin email to: " + admin.getEmail());
                 } else {
@@ -40,17 +45,20 @@ public class BackendApplication {
                 }
             } else if (existingByEmail.isEmpty()) {
                 // No admin exists at all – create one only if credentials are supplied
-                if (adminUsername == null || adminPassword == null || adminEmail == null) {
+                if (adminUsername == null || adminUsername.isBlank()
+                        || adminPassword == null || adminPassword.isBlank()
+                        || effectiveEmail == null) {
                     System.err.println(">>> [Security] ADMIN_USERNAME, ADMIN_PASSWORD, and ADMIN_EMAIL must be set to auto‑create an admin account. Skipping admin creation.");
                 } else {
                     User admin = new User();
-                    admin.setUsername(adminUsername);
-                    admin.setEmail(adminEmail);
+                    admin.setUsername(effectiveUsername);
+                    admin.setEmail(effectiveEmail);
+                    admin.setRole("ROLE_ADMIN");
                     admin.setFullName("System Administrator");
                     admin.setPassword(passwordEncoder.encode(adminPassword));
                     admin.setIsFirstLogin(true);
                     userRepository.save(admin);
-                    System.out.println("Admin user created with username: " + adminUsername);
+                    System.out.println("Admin user created with username: " + effectiveUsername);
                 }
             }
         };
