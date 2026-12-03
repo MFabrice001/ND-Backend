@@ -1,9 +1,7 @@
 package com.portfolio.backend.services;
 
 import com.portfolio.backend.models.ContactMessage;
-import com.portfolio.backend.models.User;
 import com.portfolio.backend.repositories.ContactMessageRepository;
-import com.portfolio.backend.repositories.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,22 +15,14 @@ public class ContactMessageService {
 
     private final ContactMessageRepository repository;
     private final EmailService emailService;
-    private final UserRepository userRepository;
 
-    @Value("${admin.email:}")
-    private String configuredAdminEmail;
-
-    @Value("${ADMIN_DEFAULT_EMAIL:}")
-    private String defaultAdminEmail;
-
-    @Value("${ADMIN_USERNAME:admin}")
-    private String adminUsername;
+    @Value("${contact.recipient.email:ntdbuilddesignsolution@gmail.com}")
+    private String contactRecipientEmail;
 
     @Autowired
-    public ContactMessageService(ContactMessageRepository repository, EmailService emailService, UserRepository userRepository) {
+    public ContactMessageService(ContactMessageRepository repository, EmailService emailService) {
         this.repository = repository;
         this.emailService = emailService;
-        this.userRepository = userRepository;
     }
 
     public List<ContactMessage> getAllMessages() {
@@ -43,52 +33,21 @@ public class ContactMessageService {
         return repository.findById(id);
     }
 
-    private String resolveSystemAdminEmail() {
-        String lookupUsername = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
-        Optional<User> adminUser = userRepository.findByUsername(lookupUsername);
-        if (adminUser.isPresent() && adminUser.get().getEmail() != null && !adminUser.get().getEmail().isBlank()) {
-            return adminUser.get().getEmail().trim();
-        }
-
-        // Fallback to any admin/user account with a configured email (matches OTP target)
-        List<User> users = userRepository.findAll();
-        for (User user : users) {
-            if ("ROLE_ADMIN".equalsIgnoreCase(user.getRole()) && user.getEmail() != null && !user.getEmail().isBlank()) {
-                return user.getEmail().trim();
-            }
-        }
-        for (User user : users) {
-            if (user.getEmail() != null && !user.getEmail().isBlank()) {
-                return user.getEmail().trim();
-            }
-        }
-
-        if (configuredAdminEmail != null && !configuredAdminEmail.isBlank()) {
-            return configuredAdminEmail.trim();
-        }
-        if (defaultAdminEmail != null && !defaultAdminEmail.isBlank()) {
-            return defaultAdminEmail.trim();
-        }
-        return null;
-    }
-
     public ContactMessage createMessage(ContactMessage message) {
         if (message.getCreatedAt() == null) {
             message.setCreatedAt(LocalDateTime.now());
         }
         ContactMessage savedMessage = repository.save(message);
 
-        String recipientEmail = resolveSystemAdminEmail();
-        if (recipientEmail == null) {
-            System.err.println(">>> [ContactMessageService] No admin/system email configured. Email notification for contact message #" + savedMessage.getId() + " was skipped.");
-            return savedMessage;
-        }
+        String recipientEmail = (contactRecipientEmail != null && !contactRecipientEmail.isBlank())
+                ? contactRecipientEmail.trim()
+                : "ntdbuilddesignsolution@gmail.com";
 
         String subjectLine = (message.getSubject() != null && !message.getSubject().isBlank())
                 ? message.getSubject().trim()
                 : "Website Inquiry";
 
-        // Send email notification asynchronously to the same admin/system email used for OTP
+        // Send email notification asynchronously to the Contact Us email with Reply-To set to sender
         String emailBody = String.format(
             "You have received a new contact message on your website.\n\n" +
             "Name: %s %s\n" +
@@ -96,18 +55,20 @@ public class ContactMessageService {
             "Phone: %s\n" +
             "Subject: %s\n\n" +
             "Message:\n%s\n\n" +
-            "Log in to the Admin Dashboard to manage your messages.",
+            "Reply directly to this email to respond to %s, or log in to the Admin Dashboard to manage your messages.",
             message.getFirstName(),
             (message.getLastName() != null ? message.getLastName() : ""),
             message.getEmail(),
             (message.getNumber() != null && !message.getNumber().isBlank() ? message.getNumber() : "N/A"),
             subjectLine,
-            message.getMessage()
+            message.getMessage(),
+            message.getEmail()
         );
         emailService.sendEmailAsync(
                 recipientEmail,
                 "New Contact Message from " + message.getFirstName() + (message.getLastName() != null && !message.getLastName().isBlank() ? " " + message.getLastName() : "") + " - " + subjectLine,
-                emailBody
+                emailBody,
+                message.getEmail()
         );
 
         return savedMessage;

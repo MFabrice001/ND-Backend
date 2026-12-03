@@ -56,12 +56,19 @@ public class AuthController {
         return String.valueOf(otp);
     }
 
+    private Optional<User> findUserByEmailOrUsername(String identifier) {
+        if (identifier == null) return Optional.empty();
+        String trimmed = identifier.trim();
+        Optional<User> userOpt = userRepository.findByEmailIgnoreCase(trimmed);
+        if (userOpt.isEmpty()) {
+            userOpt = userRepository.findByUsername(trimmed);
+        }
+        return userOpt;
+    }
+
     @PostMapping("/request-otp")
     public ResponseEntity<?> requestOtp(@Valid @RequestBody OtpRequest request) {
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-        if (!userOpt.isPresent()) {
-            userOpt = userRepository.findByUsername(request.getEmail());
-        }
+        Optional<User> userOpt = findUserByEmailOrUsername(request.getEmail());
 
         if (userOpt.isPresent()) {
             User user = userOpt.get();
@@ -76,7 +83,12 @@ public class AuthController {
             failedOtpAttempts.remove(user.getId());
 
             String emailBody = "Your OTP for Admin Login is: " + otp + "\n\nThis OTP will expire in 5 minutes.";
-            emailService.sendEmailAsync(user.getEmail(), "Admin Login OTP - NTD Build", emailBody);
+            boolean sent = emailService.sendOtpEmail(user.getEmail().trim(), "Admin Login OTP - NTD Build", emailBody);
+            if (!sent) {
+                Map<String, String> error = new HashMap<>();
+                error.put("message", "Could not deliver OTP email. Verify your custom domain in Resend (RESEND_FROM_EMAIL) or set OTP_RESEND_API_KEY.");
+                return ResponseEntity.status(502).body(error);
+            }
 
             Map<String, String> response = new HashMap<>();
             response.put("message", "OTP sent successfully to admin email.");
@@ -87,10 +99,7 @@ public class AuthController {
 
     @PostMapping("/verify-otp")
     public ResponseEntity<?> verifyOtp(@Valid @RequestBody VerifyOtpRequest request) {
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-        if (!userOpt.isPresent()) {
-            userOpt = userRepository.findByUsername(request.getEmail());
-        }
+        Optional<User> userOpt = findUserByEmailOrUsername(request.getEmail());
 
         if (userOpt.isPresent()) {
             User user = userOpt.get();
@@ -132,10 +141,7 @@ public class AuthController {
 
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-        if (!userOpt.isPresent()) {
-            userOpt = userRepository.findByUsername(request.getEmail());
-        }
+        Optional<User> userOpt = findUserByEmailOrUsername(request.getEmail());
 
         if (userOpt.isPresent()) {
             User user = userOpt.get();

@@ -208,10 +208,21 @@ public class AdminController {
     }
 
     // --- Profile ---
+    private java.util.Map<String, Object> buildProfileResponse(User user) {
+        java.util.Map<String, Object> profile = new java.util.HashMap<>();
+        profile.put("id", user.getId());
+        profile.put("username", user.getUsername());
+        profile.put("role", user.getRole());
+        profile.put("fullName", user.getFullName());
+        profile.put("email", user.getEmail());
+        return profile;
+    }
+
     @GetMapping("/profile")
-    public ResponseEntity<User> getProfile(Authentication authentication) {
+    public ResponseEntity<?> getProfile(Authentication authentication) {
         Optional<User> user = userRepository.findByUsername(authentication.getName());
-        return user.map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+        return user.<ResponseEntity<?>>map(u -> ResponseEntity.ok(buildProfileResponse(u)))
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @PutMapping("/profile")
@@ -221,8 +232,18 @@ public class AdminController {
             User user = userOpt.get();
             
             // Update email/fullName if provided
-            if (request.getFullName() != null) user.setFullName(request.getFullName());
-            if (request.getEmail() != null) user.setEmail(request.getEmail());
+            if (request.getFullName() != null) user.setFullName(request.getFullName().trim());
+            if (request.getEmail() != null) {
+                String trimmedEmail = request.getEmail().trim();
+                if (trimmedEmail.isEmpty()) {
+                    return ResponseEntity.badRequest().body("Email address cannot be blank.");
+                }
+                Optional<User> existingEmailUser = userRepository.findByEmailIgnoreCase(trimmedEmail);
+                if (existingEmailUser.isPresent() && !existingEmailUser.get().getId().equals(user.getId())) {
+                    return ResponseEntity.badRequest().body("Email address is already in use.");
+                }
+                user.setEmail(trimmedEmail);
+            }
             
             // Update password if requested
             if (request.getNewPassword() != null && !request.getNewPassword().isEmpty()) {
@@ -233,7 +254,7 @@ public class AdminController {
             }
             
             userRepository.save(user);
-            return ResponseEntity.ok(user);
+            return ResponseEntity.ok(buildProfileResponse(user));
         }
         return ResponseEntity.notFound().build();
     }

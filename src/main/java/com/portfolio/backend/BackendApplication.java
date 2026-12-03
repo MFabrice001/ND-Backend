@@ -34,12 +34,12 @@ public class BackendApplication {
                     : java.util.Optional.empty();
 
             if (existingByUsername.isPresent()) {
-                // Admin user already exists - update email if needed
+                // Admin user already exists - only populate email if currently blank so Settings changes persist
                 User admin = existingByUsername.get();
-                if (effectiveEmail != null && !effectiveEmail.equals(admin.getEmail())) {
+                if ((admin.getEmail() == null || admin.getEmail().isBlank()) && effectiveEmail != null) {
                     admin.setEmail(effectiveEmail);
                     userRepository.save(admin);
-                    System.out.println("Updated admin email to: " + admin.getEmail());
+                    System.out.println("Initialized admin email to: " + admin.getEmail());
                 } else {
                     System.out.println("Admin user already configured correctly.");
                 }
